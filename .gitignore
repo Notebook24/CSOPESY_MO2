@@ -1,0 +1,60 @@
+# ---------- Build output ----------
+build/
+out/
+bin/
+obj/
+cmake-build-*/
+Debug/
+Release/
+x64/
+x86/
+
+# CMake generated
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+Makefile.generated
+
+# Compiled objects / binaries
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+*.exe
+*.out
+*.pdb
+*.ilk
+*.exp
+
+# ---------- IDE / editor ----------
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.vcxproj.user
+*.swp
+*.swo
+*~
+
+# ---------- OS files ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- Runtime-generated files (project specific) ----------
+csopesy-backing-store.txt
+logs/
+csopesy-log.txt
+
+# ---------- Local / personal ----------
+*.mp4
+*.tmp
+.env

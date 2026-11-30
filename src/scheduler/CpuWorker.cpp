@@ -1,0 +1,111 @@
+#include "CpuWorker.h"
+
+#include <chrono>
+
+CpuWorker::CpuWorker(int coreId, Scheduler& scheduler, CpuClock& clock,
+                     uint64_t delayPerExecCycles, int tickMs)
+    : coreId(coreId),
+      scheduler(scheduler),
+      clock(clock),
+      delayPerExecCycles(delayPerExecCycles),
+      tickMs(tickMs),
+      running(false),
+      busy(false) {}
+
+CpuWorker::~CpuWorker() {
+    stop();
+}
+
+void CpuWorker::setHooks(AssignHook assign, StepHook step) {
+    assignHook = assign;
+    stepHook = step;
+}
+
+void CpuWorker::start() {
+    if (running) {
+        return;
+    }
+    running = true;
+    workerThread = std::thread(&CpuWorker::run, this);
+}
+
+void CpuWorker::stop() {
+    running = false;
+    if (workerThread.joinable()) {
+        workerThread.join();
+    }
+}
+
+int CpuWorker::getCoreId() const {
+    return coreId;
+}
+
+bool CpuWorker::isBusy() const {
+    return busy;
+}
+
+void CpuWorker::waitOneTick() {
+    if (tickMs > 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(tickMs));
+    }
+}
+
+void CpuWorker::run() {
+    while (running) {
+        std::shared_ptr<Process> process = scheduler.getNextProcess();
+
+        // Nothing to run: this core idles for one tick.
+        if (process == nullptr) {
+            clock.recordIdleTick();
+            // Sleep at least 1 ms so an idle core doesn't spin at 100% CPU.
+            int idleSleep = (tickMs > 0) ? tickMs : 1;
+            std::this_thread::sleep_for(std::chrono::milliseconds(idleSleep));
+            continue;
+        }
+
+        busy = true;
+
+        // A process was assigned to this core: let the pager get it ready.
+        if (assignHook) {
+            assignHook(process);
+        }
+
+        uint64_t quantum = scheduler.getQuantum(); // 0 for FCFS (no limit)
+        uint64_t cyclesUsed = 0;
+
+        while (running) {
+            // 1 cycle: run one instruction.
+            StepResult result = stepHook(process);
+            clock.recordActiveTick();
+            cyclesUsed++;
+            waitOneTick();
+
+            if (result == StepResult::Finished) {
+                // Done or shut down. Do not put back in the queue.
+                break;
+            }
+
+            if (result == StepResult::Blocked) {
+                // Can't continue right now, go to the back of the queue.
+                scheduler.addProcess(process);
+                break;
+            }
+
+            // delays-per-exec: busy-waiting. The process stays on the core
+            // and these cycles are spent doing nothing useful.
+            for (uint64_t i = 0; i < delayPerExecCycles && running; i++) {
+                clock.recordActiveTick();
+                cyclesUsed++;
+                waitOneTick();
+            }
+
+            // Round Robin: quantum used up, go to the back of the queue.
+            if (quantum > 0 && cyclesUsed >= quantum) {
+                scheduler.addProcess(process);
+                break;
+            }
+        }
+
+        busy = false;
+    }
+}

@@ -1,0 +1,6 @@
+screen -s process1 256
+screen -s bad 100
+screen -c process2 256 "DECLARE varA 10; DECLARE varB 5; ADD varA varA varB; WRITE 0x500 varA; READ varC 0x500; PRINT(\"Result: \" + varC)"
+screen -c p3 64 "WRITE 0xFFFF 1"
+screen -r process2
+screen -ls

@@ -23,7 +23,9 @@ public:
     }
 
     // address in the process's memory where this slot's value lives
-    static uint32_t addressOf(int slot) { return static_cast<uint32_t>(slot) * BYTES_PER_VAR; }
+    static uint32_t addressOf(int slot) { 
+        return static_cast<uint32_t>(slot) * BYTES_PER_VAR; 
+    }
 
 private:
     std::unordered_map<std::string, int> slots_;

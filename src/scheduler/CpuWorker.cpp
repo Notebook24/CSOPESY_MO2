@@ -16,9 +16,10 @@ CpuWorker::~CpuWorker() {
     stop();
 }
 
-void CpuWorker::setHooks(AssignHook assign, StepHook step) {
+void CpuWorker::setHooks(AssignHook assign, StepHook step, ReleaseHook release) {
     assignHook = assign;
     stepHook = step;
+    releaseHook = release;
 }
 
 void CpuWorker::start() {
@@ -104,6 +105,10 @@ void CpuWorker::run() {
                 scheduler.addProcess(process);
                 break;
             }
+        }
+
+        if (releaseHook) {
+            releaseHook(process);
         }
 
         busy = false;

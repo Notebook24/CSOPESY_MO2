@@ -1,4 +1,6 @@
 #pragma once
+
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -9,7 +11,7 @@
 #include "memory/MemoryManager.h"
 #include "process/Instruction.h"
 #include "process/SymbolTable.h"
-#include "scheduler/CpuWorker.h"
+#include "scheduler/StepResult.h"
 
 enum class ProcessState {
     Ready,       // waiting for its turn
@@ -96,14 +98,15 @@ private:
     int pid_;
     std::string name_;
     uint32_t memBytes_;
-    ProcessState state_ = ProcessState::Ready;
+
+    std::atomic<ProcessState> state_{ProcessState::Ready};
     std::vector<std::shared_ptr<Instruction>> instructions_;
-    size_t ip_ = 0;
+    std::atomic<size_t> ip_{0};
     uint32_t sleepTicksLeft_ = 0;
-    int coreId_ = -1;
+    std::atomic<int> coreId_{-1};
     SymbolTable symbols_;
 
-    bool violated_ = false;
+    std::atomic<bool> violated_{false};
     std::string violationTime_;
     uint32_t violationAddress_ = 0;
 

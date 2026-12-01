@@ -8,16 +8,10 @@
 
 #include "CpuClock.h"
 #include "Scheduler.h"
+#include "StepResult.h"
 
 class Process;
 
-// What happened after running one instruction.
-enum class StepResult {
-    Continue, // process is still running normally
-    Blocked,  // cannot continue now (e.g. SLEEP): put it back in the queue
-    Finished  // process is done OR was shut down (e.g. memory access violation):
-              // do NOT put it back in the queue
-};
 
 // One CpuWorker = one CPU core = one thread.
 //
@@ -36,6 +30,7 @@ class CpuWorker {
 public:
     typedef std::function<void(std::shared_ptr<Process>)> AssignHook;
     typedef std::function<StepResult(std::shared_ptr<Process>)> StepHook;
+    typedef std::function<void(std::shared_ptr<Process>)> ReleaseHook;
 
     // delayPerExecCycles: config "delays-per-exec", in CPU cycles ([0, 2^32]).
     // tickMs: real time one CPU cycle takes (0 = as fast as possible).
@@ -47,7 +42,7 @@ public:
     CpuWorker(const CpuWorker&) = delete;
     CpuWorker& operator=(const CpuWorker&) = delete;
 
-    void setHooks(AssignHook assign, StepHook step);
+    void setHooks(AssignHook assign, StepHook step, ReleaseHook release = nullptr);
 
     void start();
     void stop();
@@ -67,6 +62,7 @@ private:
 
     AssignHook assignHook;
     StepHook stepHook;
+    ReleaseHook releaseHook;
 
     std::thread workerThread;
     std::atomic<bool> running;

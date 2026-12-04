@@ -6,6 +6,13 @@
 
 #include "config/Config.h"
 
+namespace {
+// Counts page faults serviced on this thread (one thread = one CPU core).
+thread_local uint64_t g_threadFaults = 0;
+}  // namespace
+
+uint64_t MemoryManager::threadFaults() { return g_threadFaults; }
+
 MemoryManager::MemoryManager(uint32_t totalBytes, uint32_t frameSize, const std::string& policy,
                              const std::string& backingStorePath)
     : totalBytes_(totalBytes), frameSize_(frameSize), totalFrames_(0),
@@ -88,6 +95,9 @@ AccessResult MemoryManager::access(int pid, uint32_t address, bool isWrite, uint
         if (f2 < 0) return r;
     }
 
+    // Remember (per thread/core) that this access had to wait for a page fault.
+    if (faulted) ++g_threadFaults;
+
     uint8_t* b0 = &ram_[static_cast<size_t>(f1) * frameSize_ + off];
     uint8_t* b1 = &ram_[static_cast<size_t>(f2) * frameSize_ + off2];
     if (isWrite) {
@@ -160,6 +170,13 @@ bool MemoryManager::isResident(int pid, uint32_t page) const {
     auto it = tables_.find(pid);
     if (it == tables_.end() || page >= it->second.numPages()) return false;
     return it->second.at(page).valid;
+}
+
+uint32_t MemoryManager::residentPagesOf(int pid) const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    auto it = tables_.find(pid);
+    if (it == tables_.end()) return 0;
+    return it->second.residentPages();
 }
 
 void MemoryManager::flushBackingStore() {

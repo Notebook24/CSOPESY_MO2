@@ -42,20 +42,28 @@ bool ScreenManager::initialize(const std::string& configPath, std::string& error
     generator_.reset(new ProcessGenerator(cfg));
 
     MemoryManager* mem = memory_.get();
+
+    // One "which process is on this core" slot per core (allocated before the workers start).
+    corePid_.reset(new std::atomic<int>[cfg.numCpu]);
+    for (uint32_t i = 0; i < cfg.numCpu; ++i) corePid_[i].store(-1);
+
     for (uint32_t i = 0; i < cfg.numCpu; ++i) {
         std::unique_ptr<CpuWorker> w(new CpuWorker(static_cast<int>(i), *scheduler_, *clock_,
                                                    cfg.delaysPerExec, TICK_MS));
         int core = static_cast<int>(i);
+        std::atomic<int>* slot = &corePid_[i];
         w->setHooks(
             // assign: process lands on this core
-            [core](std::shared_ptr<Process> p) {
+            [core, slot](std::shared_ptr<Process> p) {
+                slot->store(p->pid());
                 p->setCoreId(core);
                 p->setState(ProcessState::Running);
             },
             // step: run exactly one instruction (page faults are handled inside mem->read/write)
             [mem](std::shared_ptr<Process> p) { return p->step(*mem); },
             // release: process leaves the core (finished, blocked or preempted)
-            [](std::shared_ptr<Process> p) {
+            [slot](std::shared_ptr<Process> p) {
+                slot->store(-1);
                 p->setCoreId(-1);
                 if (p->state() == ProcessState::Running) p->setState(ProcessState::Ready);
             });
@@ -154,10 +162,14 @@ void ScreenManager::generatorLoop() {
 
 // ---------------------------------------------------------------- stats
 
+// A core counts as utilized only if the process on it currently has a page in physical
+// memory. A process that is just waiting for a frame to be freed is not doing useful work.
 int ScreenManager::busyCores() const {
     int n = 0;
-    for (const auto& w : workers_)
-        if (w->isBusy()) ++n;
+    for (size_t i = 0; i < workers_.size(); ++i) {
+        int pid = corePid_[i].load();
+        if (pid >= 0 && memory_->residentPagesOf(pid) > 0) ++n;
+    }
     return n;
 }
 
@@ -201,18 +213,25 @@ std::string ScreenManager::utilizationReport() const {
         }
     }
 
+    // The waiting list can get very long when processes are generated continuously,
+    // so only the first few are printed.
     o << "\nWaiting processes:\n";
+    const int kMaxWaitingShown = 10;
+    int waitingTotal = 0;
     for (const auto& e : list) {
         const Process& p = *e.proc;
         ProcessState s = p.state();
         bool waiting = (s == ProcessState::Ready || s == ProcessState::Sleeping ||
                         (s == ProcessState::Running && p.coreId() < 0));
-        if (waiting) {
+        if (!waiting) continue;
+        if (++waitingTotal <= kMaxWaitingShown) {
             o << std::left << std::setw(14) << p.name() << " (" << e.created << ")   "
               << (s == ProcessState::Sleeping ? "Sleeping" : "Ready") << "   " << progress(p)
               << "\n";
         }
     }
+    if (waitingTotal > kMaxWaitingShown)
+        o << "... and " << (waitingTotal - kMaxWaitingShown) << " more waiting processes\n";
 
     o << "\nFinished processes:\n";
     for (const auto& e : list) {

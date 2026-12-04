@@ -1,5 +1,6 @@
 #include "console/ProcessSmi.h"
 
+#include <algorithm>
 #include <iomanip>
 #include <ostream>
 
@@ -46,14 +47,25 @@ void ProcessSmi::printSummary(ScreenManager& mgr, std::ostream& os) {
     os << kLine;
 
     std::vector<ProcessMemInfo> procs = mem.processInfo();
+    // Processes that currently hold frames in RAM come first (original pid order is kept).
+    std::stable_partition(procs.begin(), procs.end(),
+                          [](const ProcessMemInfo& p) { return p.residentPages > 0; });
     if (procs.empty()) {
         os << "(no active processes)\n";
     }
+
+    // With continuous process generation the list can be hundreds of lines long,
+    // so only the first few are printed.
+    const size_t kMaxShown = 15;
+    size_t shown = 0;
     for (const auto& p : procs) {
+        if (shown++ >= kMaxShown) break;
         os << std::left << std::setw(16) << p.name << std::right << std::setw(8)
            << p.residentBytes << "B in RAM  /" << std::setw(8) << p.virtualBytes
            << "B allocated  (" << p.residentPages << "/" << p.totalPages << " pages)\n";
     }
+    if (procs.size() > kMaxShown)
+        os << "... and " << (procs.size() - kMaxShown) << " more processes\n";
     os << kLine;
 }
 

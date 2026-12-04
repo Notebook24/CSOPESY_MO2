@@ -60,8 +60,14 @@ public:
     std::vector<ProcessMemInfo> processInfo() const;  // sorted by pid
     std::string frameTable() const;                   // one line per frame
     bool isResident(int pid, uint32_t page) const;
+    uint32_t residentPagesOf(int pid) const;
     void flushBackingStore();  // make csopesy-backing-store.txt current
     const std::string& backingStorePath() const;
+
+    // Number of accesses that had to service a page fault on the CALLING thread so far.
+    // Each CPU core is its own thread, so this lets a core tell whether ITS last
+    // instruction stalled on a page fault.
+    static uint64_t threadFaults();
 
     uint32_t frameSize() const { return frameSize_; }
     uint32_t totalFrames() const { return totalFrames_; }

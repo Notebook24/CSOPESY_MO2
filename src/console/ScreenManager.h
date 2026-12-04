@@ -58,6 +58,7 @@ public:
     CpuClock& clock() { return *clock_; }
     const Config& config() const { return *cfg_; }
     int numCores() const { return static_cast<int>(workers_.size()); }
+    // Cores whose current process holds at least one page in physical memory.
     int busyCores() const;
     void countProcesses(int& active, int& inactive, int& finished, int& terminated) const;
 
@@ -81,6 +82,10 @@ private:
 
     std::atomic<bool> genRunning_{false};
     std::thread genThread_;
+
+    // One slot per core: pid of the process currently on that core, or -1 if the core is idle.
+    // Declared before workers_ so it outlives them (workers_ is destroyed first).
+    std::unique_ptr<std::atomic<int>[]> corePid_;
 
     // Declared last so the workers are destroyed (and joined) before anything they use.
     std::vector<std::unique_ptr<CpuWorker>> workers_;

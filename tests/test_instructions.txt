@@ -22,7 +22,7 @@ screen -s bad 131072
 screen -s p1 256
 
 # 4. User-defined instructions (spec example). Stays in the main menu.
-screen -c p2 256 "DECLARE varA 10; DECLARE varB 5; ADD varA varA varB; WRITE 0x100 varA; READ varC 0x100; PRINT(\"Result: \" + varC)"
+screen -c p2 256 "DECLARE varA 10; DECLARE varB 5; ADD varA varA varB; WRITE 0x80 varA; READ varC 0x80; PRINT(\"Result: \" + varC)"
 screen -r p2
 #    expected: process screen with log  "Result: 15"   (or "Process p2 not found." once it has finished)
 

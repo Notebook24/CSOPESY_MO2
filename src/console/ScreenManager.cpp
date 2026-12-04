@@ -151,7 +151,8 @@ void ScreenManager::generatorLoop() {
     auto next = std::chrono::steady_clock::now();
 
     while (genRunning_) {
-        admit(generator_->generate());
+        std::shared_ptr<Process> p = generator_->generate();
+        if (!find(p->name())) admit(p);   // skip if the user already made one with this name
 
         next += std::chrono::milliseconds(static_cast<long long>(periodMs));
         while (genRunning_ && std::chrono::steady_clock::now() < next) {

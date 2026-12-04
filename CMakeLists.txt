@@ -23,6 +23,9 @@ add_executable(csopesy ${ALL_SOURCES})
 target_include_directories(csopesy PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(csopesy PRIVATE Threads::Threads)
 
+# copy config.txt next to the executable after configuring
+configure_file(${CMAKE_SOURCE_DIR}/config.txt ${CMAKE_BINARY_DIR}/config.txt COPYONLY)
+
 # ---- memory unit tests (not built by default: cmake --build build --target test_memory) ----
 file(GLOB MEM_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/util/*.cpp

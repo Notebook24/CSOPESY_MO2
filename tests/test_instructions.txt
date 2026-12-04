@@ -1,0 +1,60 @@
+# Manual test script for the CSOPESY console. Lines starting with # are ignored by the console.
+# To use the small-memory config (16 frames, so paging happens fast):
+#     copy tests/test_config.txt over config.txt (keep a backup of yours), then run csopesy.
+# Paste the commands below ONE AT A TIME (piping the whole file would exit before anything runs).
+
+# 1. Before initialize, everything except exit is rejected:
+process-smi
+#    expected: Please run 'initialize' first.
+
+initialize
+#    expected: Initialized. num-cpu=2 scheduler=rr ... total-frames=16 replacement-policy=lru
+
+# 2. Memory validation
+screen -s bad 100
+#    expected: invalid memory allocation   (not a power of 2)
+screen -s bad 32
+#    expected: invalid memory allocation   (below 2^6)
+screen -s bad 131072
+#    expected: invalid memory allocation   (above 2^16)
+
+# 3. Valid process, then leave its screen with: exit
+screen -s p1 256
+
+# 4. User-defined instructions (spec example). Stays in the main menu.
+screen -c p2 256 "DECLARE varA 10; DECLARE varB 5; ADD varA varA varB; WRITE 0x100 varA; READ varC 0x100; PRINT(\"Result: \" + varC)"
+screen -r p2
+#    expected: process screen with log  "Result: 15"   (or "Process p2 not found." once it has finished)
+
+# 5. Instruction count out of range
+screen -c p3 256 ""
+#    expected: invalid command
+
+# 6. Memory access violation (0xFFFF is outside a 256-byte space)
+screen -c bad1 256 "WRITE 0xFFFF 5"
+screen -r bad1
+#    expected: Process bad1 shut down due to memory access violation error that occurred at HH:MM:SS. 0xFFFF invalid.
+
+# 7. Uninitialized read returns 0
+screen -c z1 256 "READ a 0x80; PRINT(\"a=\" + a)"
+screen -r z1
+#    expected log: a=0
+
+# 8. Force paging: 2 processes x 512 bytes need 16 pages, plus more processes than frames
+screen -c big1 512 "WRITE 0x1C0 1; WRITE 0x100 2; WRITE 0x80 3; READ a 0x1C0; READ b 0x100; READ c 0x80"
+screen -c big2 512 "WRITE 0x1C0 4; WRITE 0x100 5; WRITE 0x80 6; READ a 0x1C0; READ b 0x100; READ c 0x80"
+scheduler-start
+
+# 9. While the generator runs
+process-smi
+vmstat
+vmstat -f
+screen -ls
+#    expected: "num paged in" grows, "num paged out" > 0 once frames run out.
+#    open csopesy-backing-store.txt in an editor: it should list evicted pages.
+
+scheduler-stop
+report-util
+#    expected: csopesy-log.txt created
+
+exit

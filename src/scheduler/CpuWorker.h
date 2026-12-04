@@ -22,20 +22,18 @@ enum class StepResult {
 // One CpuWorker = one CPU core = one thread.
 //
 // The worker does not call Process or DemandPager directly. Whoever creates
-// the workers passes in two small functions:
+// the workers passes in small functions:
 //
-//   assignHook: called every time a process is assigned to this core.
-//               Memory allocation / page-in setup (Dev1's pager) goes here.
-//               It can be called again for the same process after a
-//               preemption, so it must be safe to call more than once.
-//   stepHook:   runs ONE instruction of the process and returns a StepResult.
-//               The page fault loop (retry until a valid frame is found, then
-//               restart the instruction) lives inside it, as the spec says an
-//               instruction only runs once its page is valid.
+//   assignHook:  called every time a process is assigned to this core.
+//   stepHook:    runs ONE instruction of the process and returns a StepResult.
+//   releaseHook: (optional) called when the process leaves the core, BEFORE it
+//                is put back in the ready queue, so another core cannot pick it
+//                up while this hook is still changing its state.
 class CpuWorker {
 public:
     typedef std::function<void(std::shared_ptr<Process>)> AssignHook;
     typedef std::function<StepResult(std::shared_ptr<Process>)> StepHook;
+    typedef std::function<void(std::shared_ptr<Process>)> ReleaseHook;
 
     // delayPerExecCycles: config "delays-per-exec", in CPU cycles ([0, 2^32]).
     // tickMs: real time one CPU cycle takes (0 = as fast as possible).
@@ -47,7 +45,7 @@ public:
     CpuWorker(const CpuWorker&) = delete;
     CpuWorker& operator=(const CpuWorker&) = delete;
 
-    void setHooks(AssignHook assign, StepHook step);
+    void setHooks(AssignHook assign, StepHook step, ReleaseHook release = nullptr);
 
     void start();
     void stop();
@@ -56,7 +54,7 @@ public:
     bool isBusy() const; // true while a process is on this core
 
 private:
-    void run();       // the thread's main loop
+    void run();         // the thread's main loop
     void waitOneTick(); // sleeps for one CPU cycle
 
     int coreId;
@@ -67,6 +65,7 @@ private:
 
     AssignHook assignHook;
     StepHook stepHook;
+    ReleaseHook releaseHook;
 
     std::thread workerThread;
     std::atomic<bool> running;

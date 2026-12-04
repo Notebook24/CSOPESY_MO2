@@ -16,9 +16,10 @@ CpuWorker::~CpuWorker() {
     stop();
 }
 
-void CpuWorker::setHooks(AssignHook assign, StepHook step) {
+void CpuWorker::setHooks(AssignHook assign, StepHook step, ReleaseHook release) {
     assignHook = assign;
     stepHook = step;
+    releaseHook = release;
 }
 
 void CpuWorker::start() {
@@ -72,10 +73,11 @@ void CpuWorker::run() {
 
         uint64_t quantum = scheduler.getQuantum(); // 0 for FCFS (no limit)
         uint64_t cyclesUsed = 0;
+        bool requeue = false;
 
         while (running) {
             // 1 cycle: run one instruction.
-            StepResult result = stepHook(process);
+            StepResult result = stepHook ? stepHook(process) : StepResult::Finished;
             clock.recordActiveTick();
             cyclesUsed++;
             waitOneTick();
@@ -87,7 +89,7 @@ void CpuWorker::run() {
 
             if (result == StepResult::Blocked) {
                 // Can't continue right now, go to the back of the queue.
-                scheduler.addProcess(process);
+                requeue = true;
                 break;
             }
 
@@ -101,9 +103,18 @@ void CpuWorker::run() {
 
             // Round Robin: quantum used up, go to the back of the queue.
             if (quantum > 0 && cyclesUsed >= quantum) {
-                scheduler.addProcess(process);
+                requeue = true;
                 break;
             }
+        }
+
+        // Release first, requeue second: once the process is back in the queue another
+        // core may grab it immediately, so its state must already be settled.
+        if (releaseHook) {
+            releaseHook(process);
+        }
+        if (requeue) {
+            scheduler.addProcess(process);
         }
 
         busy = false;

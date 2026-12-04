@@ -163,18 +163,31 @@ void Console::cmdScreen(const ParsedCommand& cmd) {
     }
 
     if (opt == "-c") {
-        if (cmd.tokens.size() < 5) {
-            std::cout << "Usage: screen -c <process_name> <process_memory_size> \"<instructions>\"\n";
+        if (cmd.tokens.size() < 4) {
+            std::cout << "Usage: screen -c <process_name> [process_memory_size] \"<instructions>\"\n";
             return;
         }
         const std::string& name = cmd.tokens[2];
         uint32_t mem = 0;
-        if (!CommandParser::parseUInt(cmd.tokens[3], mem) || !ProcessGenerator::isValidMemSize(mem)) {
-            std::cout << "invalid memory allocation\n";
-            return;
+        std::string rest;
+        if (cmd.tokens[3][0] == '"') {
+            // size omitted: use the configured per-process memory
+            mem = mgr_.config().minMemPerProc;
+            rest = CommandParser::restAfterTokens(cmd.raw, 3);
+        } else {
+            if (cmd.tokens.size() < 5) {
+                std::cout << "invalid command\n";
+                return;
+            }
+            if (!CommandParser::parseUInt(cmd.tokens[3], mem) ||
+                !ProcessGenerator::isValidMemSize(mem)) {
+                std::cout << "invalid memory allocation\n";
+                return;
+            }
+            rest = CommandParser::restAfterTokens(cmd.raw, 4);
         }
         std::string instructions;
-        if (!CommandParser::extractQuoted(CommandParser::restAfterTokens(cmd.raw, 4), instructions)) {
+        if (!CommandParser::extractQuoted(rest, instructions)) {
             std::cout << "invalid command\n";
             return;
         }

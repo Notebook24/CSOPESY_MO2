@@ -38,7 +38,9 @@ void ProcessSmi::printSummary(ScreenManager& mgr, std::ostream& os) {
     os << kLine;
     os << "CPU-Util: " << cpuUtil << "%\n";
     os << "Memory Usage: " << s.usedBytes << "B / " << s.totalBytes << "B\n";
-    os << "Memory Util: " << memUtil << "%\n\n";
+    os << "Memory Util: " << memUtil << "%\n";
+    os << "Pages paged in: " << s.pagesIn << "\n";
+    os << "Pages paged out: " << s.pagesOut << "\n\n";
     os << kDouble;
     os << "Running processes and memory usage:\n";
     os << kLine;

@@ -1,99 +1,131 @@
-#include "process/Process.h"
+#include "CpuWorker.h"
 
-#include <utility>
+#include <chrono>
 
-#include "util/HexUtil.h"
-#include "util/TimeUtil.h"
+CpuWorker::CpuWorker(int coreId, Scheduler& scheduler, CpuClock& clock,
+                     uint64_t delayPerExecCycles, int tickMs)
+    : coreId(coreId),
+      scheduler(scheduler),
+      clock(clock),
+      delayPerExecCycles(delayPerExecCycles),
+      tickMs(tickMs),
+      running(false),
+      busy(false) {}
 
-Process::Process(int pid, const std::string& name, uint32_t memBytes,
-                 std::vector<std::shared_ptr<Instruction>> instructions)
-    : pid_(pid), name_(name), memBytes_(memBytes), instructions_(std::move(instructions)),
-      symbols_(memBytes) {}
-
-// Runs the next instruction and updates the process state
-StepResult Process::step(MemoryManager& mem) {
-    // Stop if the process is already finished or terminated
-    if (state_ == ProcessState::Finished || state_ == ProcessState::Terminated) {
-        return StepResult::Finished;
-    }
-
-    // Decrease the remaining sleep time
-    if (sleepTicksLeft_ > 0) {
-        --sleepTicksLeft_;
-        state_ = ProcessState::Sleeping;
-        return StepResult::Blocked;
-    }
-
-    // Finish the process if there are no more instructions
-    if (ip_ >= instructions_.size()) {
-        state_ = ProcessState::Finished;
-        mem.unregisterProcess(pid_);
-        return StepResult::Finished;
-    }
-
-    // Process is bigger than all of physical memory: it can never get its pages in,
-    // so it makes no progress (it just keeps waiting in the queue).
-    if (!mem.canRun(pid_)) {
-        state_ = ProcessState::Ready;
-        return StepResult::Blocked;
-    }
-
-    // Execute the current instruction.
-    state_ = ProcessState::Running;
-    ExecResult r = instructions_[ip_]->execute(*this, mem);
-
-    // Stop the process if the instruction caused a memory violation
-    if (r == ExecResult::Violation) {
-        state_ = ProcessState::Terminated;
-        mem.unregisterProcess(pid_);
-        return StepResult::Finished;
-    }
-
-    // Move to the next instruction
-    ++ip_;
-
-    // Pause the process if the instruction is SLEEP
-    if (r == ExecResult::Sleep) {
-        state_ = ProcessState::Sleeping;
-        return StepResult::Blocked;
-    }
-
-    // Finish the process if that was its last instruction
-    if (ip_ >= instructions_.size()) {
-        state_ = ProcessState::Finished;
-        mem.unregisterProcess(pid_);
-        return StepResult::Finished;
-    }
-
-    return StepResult::Continue;
+CpuWorker::~CpuWorker() {
+    stop();
 }
 
-// Adds a timestamp and the current core ID to the PRINT output
-void Process::addLog(const std::string& message) {
-    std::string line = "(" + TimeUtil::nowTimestamp() + ") Core:" + std::to_string(coreId_) +
-                       " \"" + message + "\"";
-
-    std::lock_guard<std::mutex> lk(logMutex_);
-    logs_.push_back(line);
+void CpuWorker::setHooks(AssignHook assign, StepHook step, ReleaseHook release) {
+    assignHook = assign;
+    stepHook = step;
+    releaseHook = release;
 }
 
-// Returns a copy of the logs
-std::vector<std::string> Process::logs() const {
-    std::lock_guard<std::mutex> lk(logMutex_);
-    return logs_;
+void CpuWorker::start() {
+    if (running) {
+        return;
+    }
+    running = true;
+    workerThread = std::thread(&CpuWorker::run, this);
 }
 
-// Saves the time and address of the first memory access violation
-void Process::flagViolation(uint32_t badAddress) {
-    if (violated_) return;
-
-    violationTime_ = TimeUtil::nowHMS();
-    violationAddress_ = badAddress;
-    violated_ = true;
+void CpuWorker::stop() {
+    running = false;
+    if (workerThread.joinable()) {
+        workerThread.join();
+    }
 }
 
-// Creates the message shown when the process has a memory access violation
-std::string Process::violationMessage() const {
-    return "Process " + name_ + " shut down due to memory access violation error that occurred at " +
-           violationTime_ + ". " + HexUtil::toHex(violationAddress_) + " invalid.";
+int CpuWorker::getCoreId() const {
+    return coreId;
+}
+
+bool CpuWorker::isBusy() const {
+    return busy;
+}
+
+void CpuWorker::waitOneTick() {
+    if (tickMs > 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(tickMs));
+    }
+}
+
+void CpuWorker::run() {
+    while (running) {
+        std::shared_ptr<Process> process = scheduler.getNextProcess();
+
+        // Nothing to run: this core idles for one tick.
+        if (process == nullptr) {
+            clock.recordIdleTick();
+            // Sleep at least 1 ms so an idle core doesn't spin at 100% CPU.
+            int idleSleep = (tickMs > 0) ? tickMs : 1;
+            std::this_thread::sleep_for(std::chrono::milliseconds(idleSleep));
+            continue;
+        }
+
+        busy = true;
+
+        // A process was assigned to this core: let the pager get it ready.
+        if (assignHook) {
+            assignHook(process);
+        }
+
+        uint64_t quantum = scheduler.getQuantum(); // 0 for FCFS (no limit)
+        uint64_t cyclesUsed = 0;
+        bool requeue = false;
+
+        while (running) {
+            // 1 cycle: run one instruction.
+            StepResult result = stepHook ? stepHook(process) : StepResult::Finished;
+
+            if (result == StepResult::Stalled) {
+                // Memory deadlock: nothing useful happened, so this is an idle tick.
+                clock.recordIdleTick();
+                waitOneTick();
+                requeue = true;
+                break;
+            }
+
+            clock.recordActiveTick();
+            cyclesUsed++;
+            waitOneTick();
+
+            if (result == StepResult::Finished) {
+                // Done or shut down. Do not put back in the queue.
+                break;
+            }
+
+            if (result == StepResult::Blocked) {
+                // Can't continue right now, go to the back of the queue.
+                requeue = true;
+                break;
+            }
+
+            // delays-per-exec: busy-waiting. The process stays on the core
+            // and these cycles are spent doing nothing useful.
+            for (uint64_t i = 0; i < delayPerExecCycles && running; i++) {
+                clock.recordActiveTick();
+                cyclesUsed++;
+                waitOneTick();
+            }
+
+            // Round Robin: quantum used up, go to the back of the queue.
+            if (quantum > 0 && cyclesUsed >= quantum) {
+                requeue = true;
+                break;
+            }
+        }
+
+        // Release first, requeue second: once the process is back in the queue another
+        // core may grab it immediately, so its state must already be settled.
+        if (releaseHook) {
+            releaseHook(process);
+        }
+        if (requeue) {
+            scheduler.addProcess(process);
+        }
+
+        busy = false;
+    }
 }

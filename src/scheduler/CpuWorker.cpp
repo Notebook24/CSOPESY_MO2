@@ -78,6 +78,15 @@ void CpuWorker::run() {
         while (running) {
             // 1 cycle: run one instruction.
             StepResult result = stepHook ? stepHook(process) : StepResult::Finished;
+
+            if (result == StepResult::Stalled) {
+                // Memory deadlock: nothing useful happened, so this is an idle tick.
+                clock.recordIdleTick();
+                waitOneTick();
+                requeue = true;
+                break;
+            }
+
             clock.recordActiveTick();
             cyclesUsed++;
             waitOneTick();

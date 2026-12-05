@@ -31,8 +31,7 @@ struct ProcessMemInfo {
 };
 
 // Simulated RAM + demand paging. Thread-safe: every public call takes one internal lock, so
-// CPU worker threads (Dev2) may call read/write concurrently. One instance per emulator -
-// Dev4 creates it after "initialize" and shares a pointer.
+// CPU worker threads may call read/write concurrently. One instance per emulator.
 //
 // Virtual address space of a process = [0, memBytes). By convention the first 64 bytes are the
 // symbol table segment (variable i lives at address i*2, 32 variables max).
@@ -49,15 +48,15 @@ public:
     void unregisterProcess(int pid);
     bool isRegistered(int pid) const;
 
-    // false if the process is larger than all of physical memory (it can never be fully
-    // loaded, so the emulator treats it as unable to make progress).
-    bool canRun(int pid) const;
-
     // ---- memory access (called by READ / WRITE / DECLARE) ----
-    // Handles page faults internally and repeats until the page is resident, then performs the
-    // access. If the address is outside [0, memBytes-2] the result has ok == false.
     AccessResult read(int pid, uint32_t address);
     AccessResult write(int pid, uint32_t address, uint16_t value);
+
+    // Deadlock rule: a process bigger than ALL of physical memory can only make progress
+    // while a free frame exists. Once RAM is full it holds its frames and waits forever
+    // (hold-and-wait), so this returns false. Processes that fit in RAM always return true
+    // because the pager can evict to make room for them.
+    bool canRun(int pid) const;
 
     // ---- debugging / visualisation (process-smi, vmstat) ----
     MemorySnapshot snapshot() const;
@@ -69,8 +68,6 @@ public:
     const std::string& backingStorePath() const;
 
     // Number of accesses that had to service a page fault on the CALLING thread so far.
-    // Each CPU core is its own thread, so this lets a core tell whether ITS last
-    // instruction stalled on a page fault.
     static uint64_t threadFaults();
 
     uint32_t frameSize() const { return frameSize_; }

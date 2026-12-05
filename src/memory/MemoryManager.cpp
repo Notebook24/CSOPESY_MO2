@@ -58,6 +58,16 @@ bool MemoryManager::isRegistered(int pid) const {
     return procs_.count(pid) != 0;
 }
 
+bool MemoryManager::canRun(int pid) const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    auto it = procs_.find(pid);
+    if (it == procs_.end()) return true;
+    if (it->second.virtualBytes <= totalBytes_) return true;  // fits in RAM: pager can evict
+    for (const auto& f : frames_)
+        if (!f.used) return true;                             // a free frame is still left
+    return false;                                             // RAM full: deadlock
+}
+
 AccessResult MemoryManager::read(int pid, uint32_t address) {
     std::lock_guard<std::mutex> lk(mtx_);
     return access(pid, address, false, 0);
@@ -182,13 +192,6 @@ uint32_t MemoryManager::residentPagesOf(int pid) const {
 void MemoryManager::flushBackingStore() {
     std::lock_guard<std::mutex> lk(mtx_);
     store_.flush();
-}
-
-bool MemoryManager::canRun(int pid) const {
-    std::lock_guard<std::mutex> lk(mtx_);
-    auto it = procs_.find(pid);
-    if (it == procs_.end()) return true;
-    return it->second.virtualBytes <= totalBytes_;
 }
 
 const std::string& MemoryManager::backingStorePath() const { return store_.path(); }

@@ -163,13 +163,13 @@ void ScreenManager::generatorLoop() {
 
 // ---------------------------------------------------------------- stats
 
-// A core counts as utilized only if the process on it currently has a page in physical
-// memory. A process that is just waiting for a frame to be freed is not doing useful work.
+// A core counts as utilized only if the process on it holds a page in physical memory
+// AND is not deadlocked on memory (see MemoryManager::canRun).
 int ScreenManager::busyCores() const {
     int n = 0;
     for (size_t i = 0; i < workers_.size(); ++i) {
         int pid = corePid_[i].load();
-        if (pid >= 0 && memory_->residentPagesOf(pid) > 0) ++n;
+        if (pid >= 0 && memory_->residentPagesOf(pid) > 0 && memory_->canRun(pid)) ++n;
     }
     return n;
 }

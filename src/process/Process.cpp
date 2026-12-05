@@ -7,7 +7,8 @@
 
 Process::Process(int pid, const std::string& name, uint32_t memBytes,
                  std::vector<std::shared_ptr<Instruction>> instructions)
-    : pid_(pid), name_(name), memBytes_(memBytes), instructions_(std::move(instructions)) {}
+    : pid_(pid), name_(name), memBytes_(memBytes), instructions_(std::move(instructions)),
+      symbols_(memBytes) {}
 
 // Runs the next instruction and updates the process state
 StepResult Process::step(MemoryManager& mem) {

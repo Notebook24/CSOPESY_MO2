@@ -53,7 +53,7 @@ uint64_t ProcessGenerator::randomBetween(uint64_t lo, uint64_t hi) {
 uint32_t ProcessGenerator::randomMemSize() {
     std::vector<uint32_t> sizes;
 
-    for (uint32_t s = 64; s <= 65536; s <<= 1) {
+    for (uint32_t s = 8; s <= 65536; s <<= 1) {
         if (s >= minMem_ && s <= maxMem_) {
             sizes.push_back(s);
         }

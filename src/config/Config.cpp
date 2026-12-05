@@ -123,9 +123,9 @@ bool Config::load(const std::string& path, std::string& error) {
     if (!num("delays-per-exec", 0, TWO32, t.delaysPerExec)) return false;
 
     if (!mem("max-overall-mem", 64, t.maxOverallMem)) return false;
-    if (!mem("mem-per-frame", 32, t.memPerFrame)) return false;
-    if (!mem("min-mem-per-proc", 64, t.minMemPerProc)) return false;
-    if (!mem("max-mem-per-proc", 64, t.maxMemPerProc)) return false;
+    if (!mem("mem-per-frame", 8, t.memPerFrame)) return false;
+    if (!mem("min-mem-per-proc", 8, t.minMemPerProc)) return false;
+    if (!mem("max-mem-per-proc", 8, t.maxMemPerProc)) return false;
 
     if (t.minIns > t.maxIns) {
         error = "min-ins must be <= max-ins";

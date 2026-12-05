@@ -16,7 +16,7 @@ logic is in src/console/console.cpp)
 == Build ==
 
 macOS / Linux (CMake):
-  mkdir build && cd build
+  mkdir -p build && cd build
   cmake ..
   make
   ./csopesy

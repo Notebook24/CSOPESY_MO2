@@ -95,10 +95,11 @@ bool Config::load(const std::string& path, std::string& error) {
         out = v;
         return true;
     };
-    auto mem = [&](const std::string& key, uint32_t& out) -> bool {
+    auto mem = [&](const std::string& key, uint32_t lo, uint32_t& out) -> bool {
         uint64_t v;
-        if (!parseU64(kv[key], v) || v < 64 || v > 65536 || !isPow2(v)) {
-            error = "Invalid value for " + key + " (must be a power of 2 in [64, 65536])";
+        if (!parseU64(kv[key], v) || v < lo || v > 65536 || !isPow2(v)) {
+            error = "Invalid value for " + key + " (must be a power of 2 in [" +
+                    std::to_string(lo) + ", 65536])";
             return false;
         }
         out = static_cast<uint32_t>(v);

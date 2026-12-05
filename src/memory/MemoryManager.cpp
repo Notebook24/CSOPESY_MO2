@@ -184,4 +184,11 @@ void MemoryManager::flushBackingStore() {
     store_.flush();
 }
 
+bool MemoryManager::canRun(int pid) const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    auto it = procs_.find(pid);
+    if (it == procs_.end()) return true;
+    return it->second.virtualBytes <= totalBytes_;
+}
+
 const std::string& MemoryManager::backingStorePath() const { return store_.path(); }

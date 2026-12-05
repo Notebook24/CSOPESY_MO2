@@ -31,6 +31,13 @@ StepResult Process::step(MemoryManager& mem) {
         return StepResult::Finished;
     }
 
+    // Process is bigger than all of physical memory: it can never get its pages in,
+    // so it makes no progress (it just keeps waiting in the queue).
+    if (!mem.canRun(pid_)) {
+        state_ = ProcessState::Ready;
+        return StepResult::Blocked;
+    }
+
     // Execute the current instruction.
     state_ = ProcessState::Running;
     ExecResult r = instructions_[ip_]->execute(*this, mem);

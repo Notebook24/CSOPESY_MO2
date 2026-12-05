@@ -49,6 +49,10 @@ public:
     void unregisterProcess(int pid);
     bool isRegistered(int pid) const;
 
+    // false if the process is larger than all of physical memory (it can never be fully
+    // loaded, so the emulator treats it as unable to make progress).
+    bool canRun(int pid) const;
+
     // ---- memory access (called by READ / WRITE / DECLARE) ----
     // Handles page faults internally and repeats until the page is resident, then performs the
     // access. If the address is outside [0, memBytes-2] the result has ok == false.

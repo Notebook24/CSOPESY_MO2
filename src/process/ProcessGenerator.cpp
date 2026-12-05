@@ -137,7 +137,22 @@ std::shared_ptr<Process> ProcessGenerator::build(int pid, const std::string& nam
     list.reserve(static_cast<size_t>(count));
 
     // Fills the process with random instructions.
-    for (uint64_t i = 0; i < count; ++i) {
+    while (list.size() < count) {
+        uint64_t remaining = count - list.size();
+
+        // About 1 in 10 times, add a small FOR loop that fits in what's left
+        if (remaining >= 2 && randomBetween(0, 9) == 0) {
+            uint64_t repeats = randomBetween(2, 4);
+            uint64_t bodyLen = randomBetween(1, 3);
+            if (bodyLen * repeats <= remaining) {
+                std::vector<std::shared_ptr<Instruction>> body;
+                for (uint64_t b = 0; b < bodyLen; ++b)
+                    body.push_back(randomInstruction(memBytes, name));
+                ForInstruction loop(body, static_cast<uint32_t>(repeats));
+                loop.appendExpanded(list);   // unrolled, like screen -c does
+                continue;
+            }
+        }
         list.push_back(randomInstruction(memBytes, name));
     }
 
